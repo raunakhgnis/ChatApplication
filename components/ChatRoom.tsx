@@ -23,16 +23,93 @@ const ChatRoom: React.FC<ChatRoomProps> = ({ activeChat, messages, onSendMessage
   const nextStartTimeRef = useRef<number>(0);
   const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
+  // WebSocket reference for multi-user chat
+  const chatSocketRef = useRef<WebSocket | null>(null);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, activeTranscription]);
 
+  // Establish WebSocket connection for the active chat room
+  useEffect(() => {
+    // Determine WebSocket URL based on environment (local dev vs production)
+    // In production (Nginx), we use relative path. In local dev, we might point to port 8080.
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.hostname === 'localhost' ? 'localhost:8080' : window.location.host;
+    const wsUrl = `${protocol}//${host}/ws-chat`;
+    
+    console.log(`Connecting to Multi-User Chat at ${wsUrl} for room ${activeChat.id}`);
+    
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(wsUrl);
+
+      socket.onopen = () => {
+        console.log('Chat WebSocket connected');
+        // Send join message
+        socket.send(JSON.stringify({
+          type: 'JOIN',
+          roomId: activeChat.id,
+          userId: 'alex-user-id',
+          userName: 'Alex'
+        }));
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          // Handle incoming chat messages from other users
+          if (data.type === 'CHAT' && data.senderId !== 'alex-user-id') {
+            onSendMessage(
+              MessageSender.OTHER_USER,
+              data.text,
+              data.userName || 'Unknown User',
+              data.avatar
+            );
+          }
+        } catch (e) {
+          console.error('Error parsing WebSocket message', e);
+        }
+      };
+
+      socket.onerror = (error) => {
+        // Silently fail in dev if backend isn't running, but log it
+        console.log('WebSocket connection error (backend might be offline):', error);
+      };
+
+      chatSocketRef.current = socket;
+    } catch (e) {
+      console.error('Failed to create WebSocket', e);
+    }
+
+    return () => {
+      if (socket) {
+        socket.close();
+      }
+    };
+  }, [activeChat.id, onSendMessage]);
+
   const handleManualSend = () => {
     if (!inputValue.trim()) return;
+    
+    // 1. Update Local UI (Optimistic)
     onSendMessage(MessageSender.USER, inputValue, 'Alex (You)');
     
+    // 2. Send to Multi-User WebSocket
+    if (chatSocketRef.current && chatSocketRef.current.readyState === WebSocket.OPEN) {
+      chatSocketRef.current.send(JSON.stringify({
+        type: 'CHAT',
+        roomId: activeChat.id,
+        text: inputValue,
+        senderId: 'alex-user-id',
+        userName: 'Alex',
+        avatar: 'https://picsum.photos/seed/alex/100'
+      }));
+    }
+
+    // 3. Handle Gemini AI response if connected or in DM
     if (!isLive) {
       if (activeChat.id === 'gemini') {
         setTimeout(() => {
@@ -65,7 +142,7 @@ const ChatRoom: React.FC<ChatRoomProps> = ({ activeChat, messages, onSendMessage
   const startLiveSession = async () => {
     try {
       setIsConnecting(true);
-      // Corrected: Always use exactly process.env.API_KEY for initialization as per instructions
+      // Corrected: Always use exactly process.env.API_KEY for initialization
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
       
       const inputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
