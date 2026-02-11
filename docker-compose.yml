@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  frontend:
+    build: .
+    ports:
+      - "80:80"
+    environment:
+      - API_KEY=${API_KEY}
+    depends_on:
+      - backend
+    networks:
+      - lumina-net
+
+  backend:
+    build: ./backend
+    ports:
+      - "8080:8080"
+    environment:
+      - API_KEY=${API_KEY}
+    networks:
+      - lumina-net
+
+networks:
+  lumina-net:
+    driver: bridge

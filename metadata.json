@@ -1,0 +1,7 @@
+{
+  "name": "Lumina Live: AI Multi-Agent Chat",
+  "description": "A high-fidelity real-time chat application utilizing WebSockets via Gemini Live API for immersive audio-visual AI interactions and simulated multi-user collaboration.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
